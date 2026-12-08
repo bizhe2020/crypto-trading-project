@@ -1,6 +1,6 @@
-# Crypto Trading Project
+# AI-trading（加密货币量化分支：crypto-trading）
 
-本仓库唯一的文档。实盘只有两条腿，跑在同一个 OKX 账户（单币种 USDT 保证金，`acctLv=2`，双向持仓）上：
+本分支专用于 **AI-trading** 项目的加密货币与 OKX 策略实盘及研究。美股 ETF 轮动全套研究与信号模块已拆分至 `us-stock-rotation` 分支。实盘只有两条腿，跑在同一个 OKX 账户（单币种 USDT 保证金，`acctLv=2`，双向持仓）上：
 
 | 服务（systemd） | 代码入口 | 交易品种 | 运行配置（服务器，含密钥，不进 git） | 模板 |
 |---|---|---|---|---|
@@ -130,9 +130,10 @@ scalp 引擎此前的参数扫描（`scripts/scan_btc_scalp_optimization.py`）�
 
 ## 6. 分支与归档
 
-只有两个分支：
-- `dev`：开发分支，日常提交、研究都在这里。
-- `main`：部署分支，东京服务器只跟踪它；只允许 `git switch main && git merge --ff-only dev` 前进，然后 `bash scripts/ops/deploy_tokyo.sh`。
+核心分支结构：
+- `crypto-trading`（当前）：加密货币与 OKX 策略研发分支（原 `dev` 分支更名而来）。
+- `us-stock-rotation`：美股 ETF 轮动研究全过程与实盘信号 CLI 独立分支（已剥离加密货币/OKX 模块）。
+- `main`：东京实盘部署兼容分支，东京服务器只跟踪它；只允许 `git switch main && git merge --ff-only crypto-trading` 前进，然后 `bash scripts/ops/deploy_tokyo.sh`。
   `main` 上每个提交都上过实盘，回滚即服务器 `git checkout <main 上一提交>` 后重启对应服务。
 
 2026-10-14 之前的所有分支都已转成 `archive/<原分支名>-20261014` 标签（共 24 个，已推送）；
