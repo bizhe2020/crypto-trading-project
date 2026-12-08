@@ -27,6 +27,10 @@
 | 7 | `research/basket_legs/relay_limit_audit.py` | 11 项受控消融、走步过拟合审计与 `±15%` 蒙特卡洛稳健高原验证 |
 | 8 | `research/basket_legs/capital_entry_allocator.py` | 100 万起始资金自定位、入场时机与单向棘轮建仓资金分配优化 |
 | 9 | `research/basket_legs/hidden_risks_10x_shield_study.py` | 9 大隐含结构性风险形式化定理证明、对抗反例验证与 `Fortress-Shield-10x` 架构 |
+| 10 | `research/basket_legs/fp_system_audit.py` | 第一性原理全库架构审计、历史基线阶梯、Kelly / FINRA-4210 爆仓与可行性下界证明 |
+| 11 | `research/basket_legs/fp_fast_recovery_engine.py` | 纯美股 ETF 去毒快恢复引擎（软锯齿节流、抛物线冻结、确认 V 底重启与通胀轮动） |
+| 12 | `research/basket_legs/fp_hyper_compound_engine.py` | 跨市场正交超级周期接力 (`IBIT/BITX`)、FINRA-4210 温和牛杠杆叠加、`CME NQ=F` 与幸存者偏差审计 |
+| 13 | `research/basket_legs/fp_unified_first_principles.py` | 4 柱正交低回撤合成引擎 (`SOXL/TECL/TQQQ + UGL/TMF/XLE + IBIT + IEF ZIRP-Detox`) 与总览报告 |
 
 辅助公用模块：`strategy/trend_vote.py`（5 规则趋势投票与 `SMA200`）、`scripts/fetch_public_etf_history.py`、`research/qqq_leg/study.py`、`research/time_in_market/explore.py`、`research/time_in_market/sim_basket_liquidation.py`。
 
@@ -46,6 +50,10 @@ python3 scripts/ops/us_etf_signal.py --profile fortress_shield --risk-tier 10x_c
 # 3. MDD<=30% 稳健组合 (F2-Opt) 与单核心 SOXL/TQQQ 模式
 python3 scripts/ops/us_etf_signal.py --profile mdd30 --capital 100000
 python3 scripts/ops/us_etf_signal.py --profile broker_soxl --soxl-mode strict --capital 100000
+
+# 4. 第一性原理统一架构（orthogonal_lowdd / pure_etf / ultra_short_uw / supercycle_1x / supercycle_2x / finra_overlay）
+python3 scripts/ops/us_etf_signal.py --profile first_principles --fp-mode orthogonal_lowdd --capital 1000000
+python3 scripts/ops/us_etf_signal.py --profile first_principles --fp-mode pure_etf --capital 1000000
 ```
 
 ---
@@ -55,6 +63,6 @@ python3 scripts/ops/us_etf_signal.py --profile broker_soxl --soxl-mode strict --
 - **日线及宏观缓存目录**：`var/tmp/us_etf_spot/`（已被 `.gitignore` 忽略，包含美股 1x/2x/3x ETF、宏观指标及研究输出 JSON）。
 - **运行全套美股分支单元测试**：
   ```bash
-  pytest -q
+  python3 -m pytest -q
   ```
-  包含 10 个测试文件：`tests/test_us_daily_dedupe.py`、`tests/test_us_etf_spot.py`、`tests/test_qqq_shy_param_search.py`、`tests/test_mdd30_optimizer.py`、`tests/test_broker_beat_email.py`、`tests/test_soxl_mechanism.py`、`tests/test_soxl_max_return.py`、`tests/test_relay_limit_audit.py`、`tests/test_capital_entry_allocator.py`、`tests/test_hidden_risks_10x_shield.py`。
+  包含 11 个测试文件：`tests/test_us_daily_dedupe.py`、`tests/test_us_etf_spot.py`、`tests/test_qqq_shy_param_search.py`、`tests/test_mdd30_optimizer.py`、`tests/test_broker_beat_email.py`、`tests/test_soxl_mechanism.py`、`tests/test_soxl_max_return.py`、`tests/test_relay_limit_audit.py`、`tests/test_capital_entry_allocator.py`、`tests/test_hidden_risks_10x_shield.py`、`tests/test_fp_first_principles.py`。

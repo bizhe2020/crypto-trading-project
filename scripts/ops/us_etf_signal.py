@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from research.basket_legs.fp_unified_first_principles import compute_fp_live_signals  # noqa: E402
 from research.basket_legs.hidden_risks_10x_shield_study import (  # noqa: E402
     build_fortress_core_weights,
     compute_rolling_dd_multiplier,
@@ -2130,9 +2131,138 @@ def format_chinese_report(plan: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def compute_first_principles_signals(
+    data_dir: Path,
+    *,
+    fp_mode: str = "orthogonal_lowdd",
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Compute causal First-Principles signal snapshot & reference prices."""
+    raw_sig = compute_fp_live_signals(data_dir, fp_mode=fp_mode)
+    return raw_sig, raw_sig["asset_prices"]
+
+
+def build_first_principles_plan(
+    *,
+    capital: float,
+    signals: dict[str, Any],
+    prices: dict[str, Any],
+    current_shares: dict[str, int] | None = None,
+    cash_etf: str = "BIL",
+) -> dict[str, Any]:
+    """Build dollar/share allocation plan for any `--profile first_principles` tier."""
+    cur_map = current_shares or {}
+    weights = dict(signals["weights"])
+    risk_sum = float(signals["risk_weight_sum"])
+    cash_w = float(signals["cash_bil_weight"])
+
+    target_usd: dict[str, float] = {
+        sym: round(float(capital) * float(w), 2)
+        for sym, w in weights.items()
+    }
+    target_usd[cash_etf] = round(float(capital) * cash_w, 2)
+
+    target_shares: dict[str, int] = {}
+    actions: list[dict[str, Any]] = []
+    all_syms = list(weights.keys()) + [cash_etf]
+    for sym in all_syms:
+        px = prices.get(sym)
+        if px is None and sym == "IBIT":
+            px = prices.get("IBIT_spot_BTC_ref")
+        elif px is None and sym == "BITX":
+            px = prices.get("BITX_idx_ref")
+        cur_sh = int(cur_map.get(sym, 0))
+        if isinstance(px, (int, float)) and float(px) > 0.0 and sym not in {"IBIT", "BITX"}:
+            tgt_sh = int(round(target_usd[sym] / float(px)))
+            target_shares[sym] = tgt_sh
+            diff_sh = tgt_sh - cur_sh
+            if diff_sh != 0:
+                actions.append(
+                    {
+                        "symbol": sym,
+                        "side": "BUY" if diff_sh > 0 else "SELL",
+                        "shares": abs(diff_sh),
+                        "price": round(float(px), 4),
+                        "est_usd": round(abs(diff_sh) * float(px), 2),
+                    }
+                )
+    actions.sort(key=lambda x: (0 if x["side"] == "SELL" else 1, -x["est_usd"]))
+
+    return {
+        "profile": "first_principles",
+        "fp_mode": signals["fp_mode"],
+        "signal_date": signals["signal_date"],
+        "exec_timing": signals["exec_timing"],
+        "account_type": signals["account_type"],
+        "capital_usd": round(float(capital), 2),
+        "max_gross_leverage": signals["max_gross_leverage"],
+        "weights": weights,
+        "risk_weight_sum": round(risk_sum, 6),
+        "cash_etf": cash_etf,
+        "cash_weight": round(cash_w, 6),
+        "target_usd": target_usd,
+        "target_shares": target_shares,
+        "asset_prices": prices,
+        "regime": signals["regime"],
+        "actions": actions,
+    }
+
+
+def format_first_principles_report(plan: dict[str, Any]) -> str:
+    """Format readable Chinese execution report for `--profile first_principles`."""
+    reg = plan["regime"]
+    sdate = plan["signal_date"]
+    fpm = plan["fp_mode"]
+    acct = plan["account_type"]
+    cap = plan["capital_usd"]
+    rsum = plan["risk_weight_sum"]
+    cw = plan["cash_weight"]
+    c_etf = plan["cash_etf"]
+    vts_v = reg["vix_vix3m"]
+    d2_bp = reg["dgs2_105d_chg_bp"]
+    irx_v = reg["irx_pct"]
+    eq_br = reg["eq_macro_brake"]
+    tmf_br = reg["tmf_rate_brake"]
+    rs_s = reg["soxx_vs_qqq_rs_strong"]
+    btc_end = reg["btc_cache_end_date"]
+    btc_stale = reg["btc_stale_vs_etf_close"]
+    exec_tm = plan["exec_timing"]
+    lines = [
+        f"第一性原理实盘信号 | 日期={sdate} | 模式={fpm} | 账户={acct}",
+        f"总资金=${cap:,.2f} | 执行时机={exec_tm} | 风险总权重={rsum:.2%} | 现金{c_etf}={cw:.2%}",
+        f"宏观/体制状态: VIX/VIX3M={vts_v:.4f} | DGS2_105d={d2_bp:+.1f}bp | IRX={irx_v:.3f}% | eq_brake={eq_br} | tmf_brake={tmf_br} | SOXX/QQQ强={rs_s}",
+    ]
+    if btc_stale and fpm != "pure_etf":
+        last_snap = reg["last_active_btc_snapshot_weights"]
+        lines.append(f"  [离线提示] BTC本地日线截至 {btc_end}（早于ETF {sdate}），严格离线安全零配，最后BTC有效日权重={last_snap}")
+    lines.append("目标配置权重与金额：")
+    for sym, w in plan["weights"].items():
+        usd = plan["target_usd"].get(sym, 0.0)
+        sh = plan["target_shares"].get(sym)
+        if abs(w) > 1e-6 or usd > 0.0:
+            sh_txt = f" ({sh} 股)" if sh is not None else " (以IBIT/BITX市价折算股数)"
+            lines.append(f"  - {sym:6s}: {w:7.2%} | ${usd:12,.2f}{sh_txt}")
+    c_usd = plan["target_usd"].get(c_etf, 0.0)
+    c_sh = plan["target_shares"].get(c_etf, 0)
+    lines.append(f"  - {c_etf:6s}: {cw:7.2%} | ${c_usd:12,.2f} ({c_sh} 股)")
+    if plan["actions"]:
+        lines.append("调仓指令（先卖后买，美东下一交易日开盘 T+1 Open）：")
+        for act in plan["actions"]:
+            s_side = act["side"]
+            s_sh = act["shares"]
+            s_sym = act["symbol"]
+            s_px = act["price"]
+            s_usd = act["est_usd"]
+            lines.append(f"  - {s_side} {s_sh} 股 {s_sym} @ ~${s_px:.2f}（约 ${s_usd:,.2f}）")
+    else:
+        lines.append("调仓指令：无需调仓")
+    return "\n".join(lines)
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description="Compute read-only US ETF spot/margin basket signals and share orders.")
-    p.add_argument("--profile", default="classic", choices=["classic", "mdd30", "broker_tqqq", "broker_soxl", "broker_relay", "fortress_shield"])
+    p.add_argument("--profile", default="classic", choices=["classic", "mdd30", "broker_tqqq", "broker_soxl", "broker_relay", "fortress_shield", "first_principles"])
+    p.add_argument("--fp-mode", default="orthogonal_lowdd", choices=["pure_etf", "orthogonal_lowdd", "ultra_short_uw", "supercycle_1x", "supercycle_2x", "finra_overlay"])
+    p.add_argument("--no-refresh", action="store_true", help="Explicitly stay offline on local feather cache")
     p.add_argument("--capital", type=float, default=10000.0)
     p.add_argument("--qqq-weight", type=float, default=0.7)
     p.add_argument("--gld-weight", type=float, default=0.3)
@@ -2162,8 +2292,34 @@ def main() -> int:
     args = p.parse_args()
 
     data_dir = Path(args.data_dir)
-    if args.refresh_via_tokyo:
+    if args.refresh_via_tokyo and not args.no_refresh:
         refresh_data_via_tokyo(data_dir)
+
+    if args.profile == "first_principles":
+        cash_sym = (args.cash_etf or "BIL").upper()
+        signals, prices = compute_first_principles_signals(data_dir, fp_mode=args.fp_mode)
+        cur_shares: dict[str, int] = {
+            "SOXL": args.cur_soxl,
+            "TQQQ": args.cur_tqqq,
+            "TECL": args.cur_tecl,
+            "UGL": args.cur_gold,
+            "TMF": args.cur_tmf,
+            "QQQ": args.cur_qqq,
+            "SOXX": args.cur_soxx,
+            cash_sym: args.cur_cash,
+        }
+        plan = build_first_principles_plan(
+            capital=args.capital,
+            signals=signals,
+            prices=prices,
+            current_shares=cur_shares,
+            cash_etf=cash_sym,
+        )
+        if args.json:
+            print(json.dumps(plan, ensure_ascii=False, indent=2))
+        else:
+            print(format_first_principles_report(plan))
+        return 0
 
     if args.profile == "fortress_shield":
         cash_sym = (args.cash_etf or "BIL").upper()
