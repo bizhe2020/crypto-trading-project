@@ -12,7 +12,7 @@
 
 ---
 
-## 2. 美股 ETF 轮动研究演进索引（9 个完整研究模块）
+## 2. 美股 ETF 轮动研究演进索引（完整 18 个研究模块）
 
 所有美股轮动研究脚本均位于 `research/basket_legs/`，默认读取 `var/tmp/us_etf_spot/` 本地缓存日线（含分红再投资 `tr_open / tr_low / tr_close`），并严格执行 `T` 日收盘生成信号、`T+1` 或 `15:55` 盘尾执行与 `T-1` FRED 利率滞后对齐：
 
@@ -31,6 +31,19 @@
 | 11 | `research/basket_legs/fp_fast_recovery_engine.py` | 纯美股 ETF 去毒快恢复引擎（软锯齿节流、抛物线冻结、确认 V 底重启与通胀轮动） |
 | 12 | `research/basket_legs/fp_hyper_compound_engine.py` | 跨市场正交超级周期接力 (`IBIT/BITX`)、FINRA-4210 温和牛杠杆叠加、`CME NQ=F` 与幸存者偏差审计 |
 | 13 | `research/basket_legs/fp_unified_first_principles.py` | 4 柱正交低回撤合成引擎 (`SOXL/TECL/TQQQ + UGL/TMF/XLE + IBIT + IEF ZIRP-Detox`) 与总览报告 |
+| 14 | `research/basket_legs/fp_v3_data_universe.py` | **FP-v3** 27.9 年 (`1999–2026`, `6,976` 日) 52 资产全危机无幸存者偏差数据集与严格因果拼接 |
+| 15 | `research/basket_legs/fp_v3_impossibility_and_anti_overfit.py` | **FP-v3** 同步 `10x` 收益 / `÷10` 回撤数学不可能性定理（Magdon-Ismail + DSR）、`96→5` 参数简化与 7 闸反过拟合库 |
+| 16 | `research/basket_legs/fp_v3_zero_cliff_orthogonal_core.py` | **FP-v3** 一档 `v3_fortress_mdd_div10` (`28y MDD=9.52%`) 与二档 `v3_balanced_1x` (`18.85% MDD`, `PBO=1.24%`) |
+| 17 | `research/basket_legs/fp_v3_pareto_10x_accelerator.py` | **FP-v3** 三档 5 柱加速引擎（`IBIT` 1x / CME 期货 `ES=F/NQ=F/GC=F/ZN=F + BIL` / FINRA 4210 零强平 + BTC S 曲线折价） |
+| 18 | `research/basket_legs/fp_v3_unified_pareto.py` | **FP-v3** 全景三档帕累托合成、`FP-v2` 1999–2026 历史回测审计与实盘周频信号接口 |
+
+### FP-v3（1999–2026 零过拟合 28 年全危机帕累托三档总览）
+
+FP-v3 将硬编码常量/阈值从 **96 个** 压缩至 **5 个通用连续参数**（`tau_z=1.0`, `gamma=2.5`, `corr_shrink=0.25`, `l1_deadband=0.05`, 单一风险档位 `target_vol`），采用周五低频评估与 5% L1 死区，消除科技/利率窗口过拟合后在 `1999-03-15 .. 2026-12-04`（含 Dot-Com `-83%` 与 2008 GFC `-55%`）形成连续帕累托三档（`T+1 Open + 10bp` 含全部融资/手续费）：
+
+- **Gear 1 (`v3_fortress_mdd_div10`)**：27.9 年 `MDD = 9.52%`（收盘 `8.46%`），**全部 7 个历史时代均为正收益**，相比 `SOXL`/`QQQ`/`v2` 降低回撤 `8x–10.5x`。
+- **Gear 2 (`v3_balanced_1x`)**：纯传统 ETF `1.0x` 无 BTC (`1999–2026`: `8.11%` 年化 / `18.85%` MDD；`2025–2026 盲测`: `+16.14%` / `11.23%` MDD；`Ex_Tech_All` 仍稳健正收益 `+7.31%`)。
+- **Gear 3A (`v3_pareto_accel_1x`) & Gear 3B (`v3_futures_finra`)**：加入 BTC 第 5 支柱与 `CME 期货 + BIL` 国债抵押效率后，`Gear 3B` 实现 `1999–2026` **`25.22%`** / `2015–2026` **`34.06%`** / `2025–2026 盲测` **`+43.90%` (`Calmar=1.94`)** 年化收益，**27.9 年 `0` 次 FINRA 强平**，即使 BTC 超额漂移归零（`btc_0pct_zero_excess_drift`）依然保持 `+21.12%`（1999–2026）/ `+24.05%`（2015–2026）复利增长。
 
 辅助公用模块：`strategy/trend_vote.py`（5 规则趋势投票与 `SMA200`）、`scripts/fetch_public_etf_history.py`、`research/qqq_leg/study.py`、`research/time_in_market/explore.py`、`research/time_in_market/sim_basket_liquidation.py`。
 
@@ -51,18 +64,23 @@ python3 scripts/ops/us_etf_signal.py --profile fortress_shield --risk-tier 10x_c
 python3 scripts/ops/us_etf_signal.py --profile mdd30 --capital 100000
 python3 scripts/ops/us_etf_signal.py --profile broker_soxl --soxl-mode strict --capital 100000
 
-# 4. 第一性原理统一架构（orthogonal_lowdd / pure_etf / ultra_short_uw / supercycle_1x / supercycle_2x / finra_overlay）
+# 4. 第一性原理 FP-v2（orthogonal_lowdd / pure_etf / ultra_short_uw / supercycle_1x / supercycle_2x / finra_overlay）
 python3 scripts/ops/us_etf_signal.py --profile first_principles --fp-mode orthogonal_lowdd --capital 1000000
-python3 scripts/ops/us_etf_signal.py --profile first_principles --fp-mode pure_etf --capital 1000000
+
+# 5. 第一性原理 FP-v3 零过拟合 28 年帕累托三档（推荐实盘：v3_fortress_mdd_div10 / v3_balanced_1x / v3_pareto_accel_1x / v3_futures_finra）
+python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v3_fortress_mdd_div10 --capital 1000000
+python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v3_balanced_1x --capital 1000000
+python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v3_pareto_accel_1x --capital 1000000
+python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v3_futures_finra --capital 1000000
 ```
 
 ---
 
 ## 4. 本地缓存与单元测试验证
 
-- **日线及宏观缓存目录**：`var/tmp/us_etf_spot/`（已被 `.gitignore` 忽略，包含美股 1x/2x/3x ETF、宏观指标及研究输出 JSON）。
+- **日线及宏观缓存目录**：`var/tmp/us_etf_spot/`（已被 `.gitignore` 忽略，包含美股 1x/2x/3x ETF、27.9 年多危机资产、宏观指标及研究输出 JSON）。
 - **运行全套美股分支单元测试**：
   ```bash
   python3 -m pytest -q
   ```
-  包含 11 个测试文件：`tests/test_us_daily_dedupe.py`、`tests/test_us_etf_spot.py`、`tests/test_qqq_shy_param_search.py`、`tests/test_mdd30_optimizer.py`、`tests/test_broker_beat_email.py`、`tests/test_soxl_mechanism.py`、`tests/test_soxl_max_return.py`、`tests/test_relay_limit_audit.py`、`tests/test_capital_entry_allocator.py`、`tests/test_hidden_risks_10x_shield.py`、`tests/test_fp_first_principles.py`。
+  包含 12 个测试文件：`tests/test_us_daily_dedupe.py`、`tests/test_us_etf_spot.py`、`tests/test_qqq_shy_param_search.py`、`tests/test_mdd30_optimizer.py`、`tests/test_broker_beat_email.py`、`tests/test_soxl_mechanism.py`、`tests/test_soxl_max_return.py`、`tests/test_relay_limit_audit.py`、`tests/test_capital_entry_allocator.py`、`tests/test_hidden_risks_10x_shield.py`、`tests/test_fp_first_principles.py`、`tests/test_fp_v3_deoverfit.py`。

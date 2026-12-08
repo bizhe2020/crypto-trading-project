@@ -33,6 +33,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from research.basket_legs.fp_unified_first_principles import compute_fp_live_signals  # noqa: E402
+from research.basket_legs.fp_v3_unified_pareto import (  # noqa: E402
+    FP_V3_MODES,
+    compute_fp_v3_live_signals,
+)
 from research.basket_legs.hidden_risks_10x_shield_study import (  # noqa: E402
     build_fortress_core_weights,
     compute_rolling_dd_multiplier,
@@ -2137,7 +2141,10 @@ def compute_first_principles_signals(
     fp_mode: str = "orthogonal_lowdd",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Compute causal First-Principles signal snapshot & reference prices."""
-    raw_sig = compute_fp_live_signals(data_dir, fp_mode=fp_mode)
+    if fp_mode in FP_V3_MODES:
+        raw_sig = compute_fp_v3_live_signals(data_dir, fp_mode=fp_mode)
+    else:
+        raw_sig = compute_fp_live_signals(data_dir, fp_mode=fp_mode)
     return raw_sig, raw_sig["asset_prices"]
 
 
@@ -2164,14 +2171,23 @@ def build_first_principles_plan(
     target_shares: dict[str, int] = {}
     actions: list[dict[str, Any]] = []
     all_syms = list(weights.keys()) + [cash_etf]
+    fut_syms = {"ES=F", "NQ=F", "GC=F", "ZN=F"}
     for sym in all_syms:
-        px = prices.get(sym)
+        direct_px = prices.get(sym)
+        is_proxy_ref = direct_px is None
+        px = direct_px
         if px is None and sym == "IBIT":
             px = prices.get("IBIT_spot_BTC_ref")
         elif px is None and sym == "BITX":
             px = prices.get("BITX_idx_ref")
         cur_sh = int(cur_map.get(sym, 0))
-        if isinstance(px, (int, float)) and float(px) > 0.0 and sym not in {"IBIT", "BITX"}:
+        can_calc_shares = (
+            isinstance(px, (int, float))
+            and float(px) > 0.0
+            and sym not in fut_syms
+            and (not is_proxy_ref or sym not in {"IBIT", "BITX"})
+        )
+        if can_calc_shares:
             tgt_sh = int(round(target_usd[sym] / float(px)))
             target_shares[sym] = tgt_sh
             diff_sh = tgt_sh - cur_sh
@@ -2229,8 +2245,27 @@ def format_first_principles_report(plan: dict[str, Any]) -> str:
     lines = [
         f"第一性原理实盘信号 | 日期={sdate} | 模式={fpm} | 账户={acct}",
         f"总资金=${cap:,.2f} | 执行时机={exec_tm} | 风险总权重={rsum:.2%} | 现金{c_etf}={cw:.2%}",
-        f"宏观/体制状态: VIX/VIX3M={vts_v:.4f} | DGS2_105d={d2_bp:+.1f}bp | IRX={irx_v:.3f}% | eq_brake={eq_br} | tmf_brake={tmf_br} | SOXX/QQQ强={rs_s}",
     ]
+    fut_syms = {"ES=F", "NQ=F", "GC=F", "ZN=F"}
+    if reg.get("architecture_version") == "FP-v3":
+        p_cnt = reg.get("parameter_count", 5)
+        tv_v = reg.get("target_vol", 0.0)
+        pvol_pct = reg.get("port_cov_vol_ann_pct", 0.0)
+        g_mac = reg.get("g_macro", 1.0)
+        mm_pct = reg.get("finra_est_maint_margin_pct", 0.0)
+        phys_sum = sum(float(v) for k, v in plan["weights"].items() if k not in fut_syms)
+        fut_sum = sum(float(v) for k, v in plan["weights"].items() if k in fut_syms)
+        lines.append(
+            f"架构=FP-v3 ({p_cnt}参数零悬崖周频) | target_vol={tv_v:.3f} | 预测波动率={pvol_pct:.2f}% | "
+            f"现货ETF={phys_sum:.2%} | CME期货名义敞口={fut_sum:.2%} | FINRA维持保证金≈{mm_pct:.2f}%"
+        )
+        lines.append(
+            f"宏观状态: g_macro={g_mac:.3f} | VIX/VIX3M={vts_v:.4f} | DGS2_105d={d2_bp:+.1f}bp | IRX={irx_v:.3f}%"
+        )
+    else:
+        lines.append(
+            f"宏观/体制状态: VIX/VIX3M={vts_v:.4f} | DGS2_105d={d2_bp:+.1f}bp | IRX={irx_v:.3f}% | eq_brake={eq_br} | tmf_brake={tmf_br} | SOXX/QQQ强={rs_s}"
+        )
     if btc_stale and fpm != "pure_etf":
         last_snap = reg["last_active_btc_snapshot_weights"]
         lines.append(f"  [离线提示] BTC本地日线截至 {btc_end}（早于ETF {sdate}），严格离线安全零配，最后BTC有效日权重={last_snap}")
@@ -2239,7 +2274,12 @@ def format_first_principles_report(plan: dict[str, Any]) -> str:
         usd = plan["target_usd"].get(sym, 0.0)
         sh = plan["target_shares"].get(sym)
         if abs(w) > 1e-6 or usd > 0.0:
-            sh_txt = f" ({sh} 股)" if sh is not None else " (以IBIT/BITX市价折算股数)"
+            if sh is not None:
+                sh_txt = f" ({sh} 股)"
+            elif sym in fut_syms:
+                sh_txt = " (CME期货名义敞口，以合约乘数折算手数)"
+            else:
+                sh_txt = " (以IBIT/BITX市价折算股数)"
             lines.append(f"  - {sym:6s}: {w:7.2%} | ${usd:12,.2f}{sh_txt}")
     c_usd = plan["target_usd"].get(c_etf, 0.0)
     c_sh = plan["target_shares"].get(c_etf, 0)
@@ -2261,7 +2301,11 @@ def format_first_principles_report(plan: dict[str, Any]) -> str:
 def main() -> int:
     p = argparse.ArgumentParser(description="Compute read-only US ETF spot/margin basket signals and share orders.")
     p.add_argument("--profile", default="classic", choices=["classic", "mdd30", "broker_tqqq", "broker_soxl", "broker_relay", "fortress_shield", "first_principles"])
-    p.add_argument("--fp-mode", default="orthogonal_lowdd", choices=["pure_etf", "orthogonal_lowdd", "ultra_short_uw", "supercycle_1x", "supercycle_2x", "finra_overlay"])
+    p.add_argument(
+        "--fp-mode",
+        default="orthogonal_lowdd",
+        choices=["pure_etf", "orthogonal_lowdd", "ultra_short_uw", "supercycle_1x", "supercycle_2x", "finra_overlay"] + list(FP_V3_MODES),
+    )
     p.add_argument("--no-refresh", action="store_true", help="Explicitly stay offline on local feather cache")
     p.add_argument("--capital", type=float, default=10000.0)
     p.add_argument("--qqq-weight", type=float, default=0.7)
