@@ -12,7 +12,7 @@
 
 ---
 
-## 2. 美股 ETF 轮动研究演进索引（完整 18 个研究模块）
+## 2. 美股 ETF 轮动研究演进索引（完整 19 个研究模块）
 
 所有美股轮动研究脚本均位于 `research/basket_legs/`，默认读取 `var/tmp/us_etf_spot/` 本地缓存日线（含分红再投资 `tr_open / tr_low / tr_close`），并严格执行 `T` 日收盘生成信号、`T+1` 或 `15:55` 盘尾执行与 `T-1` FRED 利率滞后对齐：
 
@@ -36,6 +36,23 @@
 | 16 | `research/basket_legs/fp_v3_zero_cliff_orthogonal_core.py` | **FP-v3** 一档 `v3_fortress_mdd_div10` (`28y MDD=9.52%`) 与二档 `v3_balanced_1x` (`18.85% MDD`, `PBO=1.24%`) |
 | 17 | `research/basket_legs/fp_v3_pareto_10x_accelerator.py` | **FP-v3** 三档 5 柱加速引擎（`IBIT` 1x / CME 期货 `ES=F/NQ=F/GC=F/ZN=F + BIL` / FINRA 4210 零强平 + BTC S 曲线折价） |
 | 18 | `research/basket_legs/fp_v3_unified_pareto.py` | **FP-v3** 全景三档帕累托合成、`FP-v2` 1999–2026 历史回测审计与实盘周频信号接口 |
+| 19 | `research/basket_legs/fp_v4_critical_audit_and_engine.py` | **FP-v4（最新主推）** 全历史策略法医审计（修正期货展期双计利息、违规跨账户保证金与宏观三重刹车失速）及零魔法阈值 4 柱正交超额趋势风险平价引擎 |
+
+### FP-v4（最新主推：1999–2026 法医级审计修复 + 零魔法阈值正交超额趋势风险平价）
+
+FP-v4 对 `Fam5 / FP-v2 / FP-v3` 进行了严格法医审计，修复了 `FP-v3 Gear 3B` 中 Yahoo 未复权连续期货展期跳空 + `BIL` 双重计息偏差、现货 Reg-T 与 CME 期货违规跨账户质押（`3,856` 日现货 `>1.0x`）、2007 前 `BIL` 代理虚增及三重宏观刹车失速，并用 **0 阈值参数**的多周期无风险超额夏普符号（`mean_h(z_h) > 0`）+ `EWMA(20d)` 收缩协方差平价 + 10 日分批平滑重构双实盘合法通道（`T+1 Open` 成交，`0` 次日内维持保证金违约）：
+
+- **纯现金 1.0x ETF 账户（零融资、零期货、任意券商可跑）**：
+  - 等 `FP-v3 Gear 2` 回撤（`MDD = 18.86%`）：`v4_cash_accel` 实现 **`13.67%` 年化 / `34.86x` 终值**（相比 `FP-v3 Gear 2` `8.11% / 8.69x`，**累计净利润提升 `4.40x`**）。
+  - 等 `main` 分支 OKX 实盘策略回撤（`2005–2026, MDD = 35.58%`）：`V4_Cash1x_4Pillar` 实现 **`23.53%` 年化 / `102.64x` 终值**（相比 OKX 实盘基线 `11.44% / 10.73x`，**回撤不变下累计净利润提升 `10.44x`**）。
+- **合规隔离 CME 期货 + BIL 国债抵押 + 现货 IBIT 账户（`现货 + 期货初始保证金 <= 95%`，零融资借款）**：
+  - 等 `FP-v3 Gear 2` 回撤（`1999–2026, MDD = 18.86%`）：`v4_futures_balanced` 实现 **`14.98%` 年化（`Excess Sharpe = 1.03`）/ `47.91x` 终值**（累计净利润 `6.10x`；纯传统无加密 `v4_futures_core_exbtc` 达 `12.68%` 年化 / `27.39x` 终值）。
+  - 等 OKX 实盘策略回撤（`2005–2026, MDD = 35.59%`）：`v4_futures_okx_match` 实现 **`29.03%` 年化（`Excess Sharpe = 1.09`）/ `266.46x` 终值**（**回撤不变下累计净利润提升 `27.27x`**；`1999–2026` 全周期 `26.99%` 年化 / `752.72x` 终值）。
+- **FP-v4 + 4Pillar 闭环动态涡轮引擎（三票科技芯片领涨表决 × 双 1 年滚动回撤熔断）**：
+  - **`dyn65`（纯现货稳健甜点，`v4_cash_growth` + `≤65% 4Pillar_LowDD`, `CB 18%→30%`）**：`1999–2026` `24.11%` 年化 / `2003–2026` **`27.09%` 年化** / `2010–2026` **`34.55%` 年化**，全 28 年最大回撤 **`-24.56%`**。
+  - **`plan_a_safe`（纯现货防末日顶配，`v4_cash_growth` + `≤100% 4Pillar_Full`, `CB 20%→36%`）**：`1999–2026` **`29.42%` 年化 (`1,274x`)** / `2003–2026` **`34.10%` 年化** / `2010–2026` **`44.78%` 年化 (`MDD -29.30%`)**；连“2000 科技 `-83%` + 2022 股债币同崩”合成三杀极限测试也锁在 `-48.54% < 50%`。
+  - **`plan_a`（纯现货凯利顶配，`v4_cash_okx_match` + `≤100% 4Pillar_Full`, `CB 26%→44%`）**：`1999–2026` **`31.62%` 年化 (`2,032x`)** / `2003–2026` **`36.64%` 年化** / `2010–2026` **`47.21%` 年化**，历史全 28 年最大回撤 **`-44.26%`**。
+  - **`plan_c_safe` / `plan_c`（CME 期货底仓 + `≤80% 4Pillar_Full` 满功率涡轮，`0` 次盘中强平）**：`plan_c_safe` 全 28 年 `29.34%` 年化 / `-31.16%` MDD（三杀测试 `-45.74%`）；`plan_c` 全 28 年 **`36.02%` 年化 (`5,055x`)** / `2010–2026` **`50.73%` 年化** / 历史最大回撤 `-36.53%`。
 
 ### FP-v3（1999–2026 零过拟合 28 年全危机帕累托三档总览）
 
@@ -67,11 +84,17 @@ python3 scripts/ops/us_etf_signal.py --profile broker_soxl --soxl-mode strict --
 # 4. 第一性原理 FP-v2（orthogonal_lowdd / pure_etf / ultra_short_uw / supercycle_1x / supercycle_2x / finra_overlay）
 python3 scripts/ops/us_etf_signal.py --profile first_principles --fp-mode orthogonal_lowdd --capital 1000000
 
-# 5. 第一性原理 FP-v3 零过拟合 28 年帕累托三档（推荐实盘：v3_fortress_mdd_div10 / v3_balanced_1x / v3_pareto_accel_1x / v3_futures_finra）
-python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v3_fortress_mdd_div10 --capital 1000000
+# 5. 第一性原理 FP-v3 零过拟合 28 年帕累托三档（v3_fortress_mdd_div10 / v3_balanced_1x / v3_pareto_accel_1x / v3_futures_finra）
 python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v3_balanced_1x --capital 1000000
-python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v3_pareto_accel_1x --capital 1000000
-python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v3_futures_finra --capital 1000000
+
+# 6. 最新主推 FP-v4 合规正交超额趋势风险平价与闭环动态涡轮（支持一键拉取最新日线 --refresh 与自动回撤计算 --peak-nav）
+python3 scripts/ops/v4_signal.py --refresh --preset plan_a_safe --capital 100000 --peak-nav 100000
+python3 scripts/ops/v4_signal.py --refresh --preset plan_a --capital 100000 --peak-nav 100000
+python3 scripts/ops/v4_signal.py --refresh --preset dyn65 --capital 100000 --peak-nav 100000
+python3 scripts/ops/v4_signal.py --refresh --preset plan_c_safe --capital 1000000 --peak-nav 1000000
+python3 scripts/ops/v4_signal.py --mode v4_cash_accel --capital 1000000
+python3 scripts/ops/v4_signal.py --mode v4_futures_balanced --capital 1000000
+python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --fp-mode v4_futures_balanced --capital 1000000
 ```
 
 ---
@@ -83,4 +106,4 @@ python3 scripts/ops/us_etf_signal.py --no-refresh --profile first_principles --f
   ```bash
   python3 -m pytest -q
   ```
-  包含 12 个测试文件：`tests/test_us_daily_dedupe.py`、`tests/test_us_etf_spot.py`、`tests/test_qqq_shy_param_search.py`、`tests/test_mdd30_optimizer.py`、`tests/test_broker_beat_email.py`、`tests/test_soxl_mechanism.py`、`tests/test_soxl_max_return.py`、`tests/test_relay_limit_audit.py`、`tests/test_capital_entry_allocator.py`、`tests/test_hidden_risks_10x_shield.py`、`tests/test_fp_first_principles.py`、`tests/test_fp_v3_deoverfit.py`。
+  包含 13 个测试文件（50 项测试）：`tests/test_us_daily_dedupe.py`、`tests/test_us_etf_spot.py`、`tests/test_qqq_shy_param_search.py`、`tests/test_mdd30_optimizer.py`、`tests/test_broker_beat_email.py`、`tests/test_soxl_mechanism.py`、`tests/test_soxl_max_return.py`、`tests/test_relay_limit_audit.py`、`tests/test_capital_entry_allocator.py`、`tests/test_hidden_risks_10x_shield.py`、`tests/test_fp_first_principles.py`、`tests/test_fp_v3_deoverfit.py`、`tests/test_fp_v4_audit_and_engine.py`。

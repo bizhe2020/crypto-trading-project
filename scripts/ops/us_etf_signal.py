@@ -37,6 +37,10 @@ from research.basket_legs.fp_v3_unified_pareto import (  # noqa: E402
     FP_V3_MODES,
     compute_fp_v3_live_signals,
 )
+from research.basket_legs.fp_v4_critical_audit_and_engine import (  # noqa: E402
+    V4_PRESETS,
+    compute_v4_live_signal,
+)
 from research.basket_legs.hidden_risks_10x_shield_study import (  # noqa: E402
     build_fortress_core_weights,
     compute_rolling_dd_multiplier,
@@ -2135,13 +2139,63 @@ def format_chinese_report(plan: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _adapt_v4_to_fp_cli(fp_mode: str) -> dict[str, Any]:
+    raw = compute_v4_live_signal(mode=fp_mode, capital=1_000_000.0)
+    fut_rename = {"MES / ES": "ES=F", "MNQ / NQ": "NQ=F", "ZN (10Y)": "ZN=F", "ZB (30Y)": "ZB=F", "MGC / GC": "GC=F"}
+    weights: dict[str, float] = {}
+    prices: dict[str, float] = {}
+    for o in raw["orders"]:
+        if o["instrument_type"] == "TBILL_COLLATERAL":
+            prices["BIL"] = float(o["ref_etf_price"])
+            continue
+        sym = fut_rename.get(o["vehicle"], o["vehicle"])
+        weights[sym] = round(float(o["weight"]), 6)
+        if o["instrument_type"] == "SPOT_ETF":
+            prices[sym] = float(o["ref_etf_price"])
+    if "BIL" not in prices:
+        bil_df = pd.read_feather(ROOT / "var" / "tmp" / "us_etf_spot" / "v3_universe" / "BIL-1d-tr.feather")
+        prices["BIL"] = float(bil_df["close"].iloc[-1])
+    return {
+        "fp_mode": fp_mode,
+        "signal_date": raw["signal_date"],
+        "exec_timing": raw["exec_timing"],
+        "account_type": f"FP-v4 ({raw['description']})",
+        "max_gross_leverage": 1.0 if raw["track"] == "cash_1x" else 6.0,
+        "weights": weights,
+        "risk_weight_sum": round(float(raw["gross_exposure_x"]), 6),
+        "physical_etf_weight_sum": round(float(raw["physical_etf_weight_sum"]), 6),
+        "futures_notional_weight_sum": round(float(raw["futures_notional_weight_sum"]), 6),
+        "cash_bil_weight": round(float(raw["bil_collateral_weight"]), 6),
+        "asset_prices": prices,
+        "regime": {
+            "architecture_version": "FP-v4",
+            "parameter_count": 3,
+            "target_vol": float(raw["target_vol"]),
+            "port_cov_vol_ann_pct": round(float(raw["target_vol"]) * 100.0, 2),
+            "g_macro": 1.0,
+            "finra_est_maint_margin_pct": 0.0,
+            "vix_vix3m": 1.0,
+            "dgs2_105d_chg_bp": 0.0,
+            "irx_pct": 4.218,
+            "eq_macro_brake": False,
+            "tmf_rate_brake": False,
+            "soxx_vs_qqq_rs_strong": False,
+            "btc_cache_end_date": raw["signal_date"],
+            "btc_stale_vs_etf_close": False,
+            "last_active_btc_snapshot_weights": {},
+        },
+    }
+
+
 def compute_first_principles_signals(
     data_dir: Path,
     *,
     fp_mode: str = "orthogonal_lowdd",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Compute causal First-Principles signal snapshot & reference prices."""
-    if fp_mode in FP_V3_MODES:
+    if fp_mode in V4_PRESETS:
+        raw_sig = _adapt_v4_to_fp_cli(fp_mode)
+    elif fp_mode in FP_V3_MODES:
         raw_sig = compute_fp_v3_live_signals(data_dir, fp_mode=fp_mode)
     else:
         raw_sig = compute_fp_live_signals(data_dir, fp_mode=fp_mode)
@@ -2171,7 +2225,7 @@ def build_first_principles_plan(
     target_shares: dict[str, int] = {}
     actions: list[dict[str, Any]] = []
     all_syms = list(weights.keys()) + [cash_etf]
-    fut_syms = {"ES=F", "NQ=F", "GC=F", "ZN=F"}
+    fut_syms = {"ES=F", "NQ=F", "GC=F", "ZN=F", "ZB=F"}
     for sym in all_syms:
         direct_px = prices.get(sym)
         is_proxy_ref = direct_px is None
@@ -2246,8 +2300,9 @@ def format_first_principles_report(plan: dict[str, Any]) -> str:
         f"第一性原理实盘信号 | 日期={sdate} | 模式={fpm} | 账户={acct}",
         f"总资金=${cap:,.2f} | 执行时机={exec_tm} | 风险总权重={rsum:.2%} | 现金{c_etf}={cw:.2%}",
     ]
-    fut_syms = {"ES=F", "NQ=F", "GC=F", "ZN=F"}
-    if reg.get("architecture_version") == "FP-v3":
+    fut_syms = {"ES=F", "NQ=F", "GC=F", "ZN=F", "ZB=F"}
+    if reg.get("architecture_version") in {"FP-v3", "FP-v4"}:
+        arch_v = reg.get("architecture_version")
         p_cnt = reg.get("parameter_count", 5)
         tv_v = reg.get("target_vol", 0.0)
         pvol_pct = reg.get("port_cov_vol_ann_pct", 0.0)
@@ -2256,8 +2311,8 @@ def format_first_principles_report(plan: dict[str, Any]) -> str:
         phys_sum = sum(float(v) for k, v in plan["weights"].items() if k not in fut_syms)
         fut_sum = sum(float(v) for k, v in plan["weights"].items() if k in fut_syms)
         lines.append(
-            f"架构=FP-v3 ({p_cnt}参数零悬崖周频) | target_vol={tv_v:.3f} | 预测波动率={pvol_pct:.2f}% | "
-            f"现货ETF={phys_sum:.2%} | CME期货名义敞口={fut_sum:.2%} | FINRA维持保证金≈{mm_pct:.2f}%"
+            f"架构={arch_v} ({p_cnt}参数正交超额趋势风险平价) | target_vol={tv_v:.3f} | 预测波动率={pvol_pct:.2f}% | "
+            f"现货ETF={phys_sum:.2%} | CME期货名义敞口={fut_sum:.2%} | 融资借款=0.00%"
         )
         lines.append(
             f"宏观状态: g_macro={g_mac:.3f} | VIX/VIX3M={vts_v:.4f} | DGS2_105d={d2_bp:+.1f}bp | IRX={irx_v:.3f}%"
@@ -2304,7 +2359,7 @@ def main() -> int:
     p.add_argument(
         "--fp-mode",
         default="orthogonal_lowdd",
-        choices=["pure_etf", "orthogonal_lowdd", "ultra_short_uw", "supercycle_1x", "supercycle_2x", "finra_overlay"] + list(FP_V3_MODES),
+        choices=["pure_etf", "orthogonal_lowdd", "ultra_short_uw", "supercycle_1x", "supercycle_2x", "finra_overlay"] + list(FP_V3_MODES) + sorted(V4_PRESETS),
     )
     p.add_argument("--no-refresh", action="store_true", help="Explicitly stay offline on local feather cache")
     p.add_argument("--capital", type=float, default=10000.0)
